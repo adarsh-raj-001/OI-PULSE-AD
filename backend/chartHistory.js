@@ -1,8 +1,6 @@
-// Compact chart-series helpers. These points are retained separately from the
-// raw snapshots used for exact 5m/30m/3h OI windows so a 10-hour chart does
-// not require keeping full option-chain objects in memory.
-import { itmStrikeSets } from './oiWindows.js';
-
+// Chart helpers for the ATM combined-premium candlestick chart.
+// Every price comes from the current Dhan option-chain/live snapshot. The
+// candle value is the ATM call premium + ATM put premium (the ATM straddle).
 const finite = (value) => {
   if (value === null || value === undefined || value === '') return null;
   const number = Number(value);
@@ -16,116 +14,104 @@ function sortedStrikes(strikes) {
     .sort((a, b) => a - b);
 }
 
-function nearestStrikeIndex(strikes, price) {
+function nearestStrike(strikes, price) {
   const numericPrice = finite(price);
   if (numericPrice === null || !strikes.length) return null;
-  let bestIndex = 0;
-  let bestDifference = Math.abs(strikes[0] - numericPrice);
-  for (let index = 1; index < strikes.length; index += 1) {
-    const difference = Math.abs(strikes[index] - numericPrice);
-    if (difference < bestDifference) {
-      bestIndex = index;
-      bestDifference = difference;
-    }
-  }
-  return bestIndex;
+  return strikes.reduce((best, strike) => (
+    Math.abs(strike - numericPrice) < Math.abs(best - numericPrice) ? strike : best
+  ), strikes[0]);
 }
 
-function legValue(leg, key) {
-  if (key === 'oi' && (typeof leg === 'number' || typeof leg === 'string')) return finite(leg);
-  return finite(leg?.[key]);
+function legPrice(leg) {
+  if (typeof leg === 'number' || typeof leg === 'string') return finite(leg);
+  return finite(leg?.lastPrice);
 }
 
-function weightedOrSimpleAverage(entries) {
-  const values = entries.filter((entry) => finite(entry.value) !== null);
-  if (!values.length) return null;
-  const weighted = values.filter((entry) => finite(entry.weight) !== null && Number(entry.weight) > 0);
-  const totalWeight = weighted.reduce((total, entry) => total + Number(entry.weight), 0);
-  if (totalWeight) return weighted.reduce((total, entry) => total + Number(entry.value) * Number(entry.weight), 0) / totalWeight;
-  return values.reduce((total, entry) => total + Number(entry.value), 0) / values.length;
-}
-
-function emptySide() {
-  return { oi: 0, volume: 0, prices: [], bidQuantity: 0, askQuantity: 0, quoteLegs: 0 };
-}
-
-function addLeg(side, leg) {
-  if (!leg) return;
-  side.oi += legValue(leg, 'oi') ?? 0;
-  side.volume += legValue(leg, 'volume') ?? 0;
-  const lastPrice = legValue(leg, 'lastPrice');
-  if (lastPrice !== null) side.prices.push({ value: lastPrice, weight: legValue(leg, 'volume') });
-
-  const bidQuantity = legValue(leg, 'topBidQuantity');
-  const askQuantity = legValue(leg, 'topAskQuantity');
-  if (bidQuantity !== null && askQuantity !== null) {
-    side.bidQuantity += bidQuantity;
-    side.askQuantity += askQuantity;
-    side.quoteLegs += 1;
-  }
-}
-
-function sidePoint(side, previous, prefix) {
-  const bidAskDifference = side.quoteLegs ? side.bidQuantity - side.askQuantity : null;
-  const depth = side.quoteLegs ? side.bidQuantity + side.askQuantity : null;
-  return {
-    [`${prefix}Oi`]: side.oi,
-    [`${prefix}OiChange`]: previous && finite(previous[`${prefix}Oi`]) !== null ? side.oi - Number(previous[`${prefix}Oi`]) : null,
-    [`${prefix}Volume`]: side.volume,
-    [`${prefix}Price`]: weightedOrSimpleAverage(side.prices),
-    [`${prefix}BidAskDifference`]: bidAskDifference,
-    [`${prefix}BidAskImbalance`]: depth ? bidAskDifference / depth : null,
-  };
-}
-
-/**
- * Builds one compact chart point from exactly three strict ITM Calls below the
- * underlying and three strict ITM Puts above it. The nearest ATM strike is
- * retained only as display metadata and never contributes to aggregates.
- */
-export function buildChartPoint(snapshot, previousPoint, strikesEachSide) {
-  const strikes = sortedStrikes(snapshot?.strikes);
+/** Build one live ATM price sample from a complete Dhan snapshot. */
+export function buildChartPoint(snapshot) {
   const timestamp = finite(snapshot?.t);
   const underlyingPrice = finite(snapshot?.underlyingPrice);
-  const { callStrikes, putStrikes, atmStrike } = itmStrikeSets(strikes, underlyingPrice, strikesEachSide);
-  const requiredPerSide = Math.max(1, Math.floor(Number(strikesEachSide) || 0));
-  const selectedLegs = [
-    ...callStrikes.map((strike) => snapshot?.strikes?.[strike]?.ce),
-    ...putStrikes.map((strike) => snapshot?.strikes?.[strike]?.pe),
-  ];
-  if (timestamp === null || underlyingPrice === null || callStrikes.length !== requiredPerSide || putStrikes.length !== requiredPerSide || selectedLegs.some((leg) => legValue(leg, 'oi') === null)) return null;
-
-  const call = emptySide();
-  const put = emptySide();
-  callStrikes.forEach((strike) => addLeg(call, snapshot.strikes[strike]?.ce));
-  putStrikes.forEach((strike) => addLeg(put, snapshot.strikes[strike]?.pe));
-
+  const strikes = sortedStrikes(snapshot?.strikes);
+  const atmStrike = nearestStrike(strikes, underlyingPrice);
+  const atm = atmStrike === null ? null : snapshot?.strikes?.[atmStrike];
+  const callPrice = legPrice(atm?.ce);
+  const putPrice = legPrice(atm?.pe);
+  if (timestamp === null || underlyingPrice === null || atmStrike === null || callPrice === null || putPrice === null) return null;
   return {
     t: timestamp,
     underlyingPrice,
-    underlyingPriceChange: previousPoint && finite(previousPoint.underlyingPrice) !== null
-      ? underlyingPrice - Number(previousPoint.underlyingPrice)
-      : null,
     atmStrike,
-    callItmStrikes: callStrikes,
-    putItmStrikes: putStrikes,
-    ...sidePoint(call, previousPoint, 'call'),
-    ...sidePoint(put, previousPoint, 'put'),
+    callPrice,
+    putPrice,
+    combinedPrice: callPrice + putPrice,
   };
 }
 
-export function appendChartPoint(points, point, cutoffMs, eventBucketMs = 0) {
+export function candleBucketStart(timestamp, intervalMs = 5 * 60 * 1000) {
+  const t = finite(timestamp);
+  const interval = Math.max(1, Math.floor(Number(intervalMs) || 0));
+  return t === null ? null : Math.floor(t / interval) * interval;
+}
+
+function updateCandle(candle, point) {
+  const value = finite(point?.combinedPrice);
+  if (!candle || value === null) return candle;
+  const previousCall = finite(candle.callPrice);
+  const previousPut = finite(candle.putPrice);
+  const previousCombined = finite(candle.close);
+  candle.high = Math.max(candle.high, value);
+  candle.low = Math.min(candle.low, value);
+  candle.close = value;
+  candle.underlyingPrice = point.underlyingPrice;
+  candle.atmStrike = point.atmStrike;
+  candle.callPrice = point.callPrice;
+  candle.putPrice = point.putPrice;
+  candle.callMove = previousCall === null ? null : point.callPrice - previousCall;
+  candle.putMove = previousPut === null ? null : point.putPrice - previousPut;
+  candle.combinedMove = previousCombined === null ? null : value - previousCombined;
+  candle.sampleCount += 1;
+  return candle;
+}
+
+/** Insert or update one five-minute candle without interpolation. */
+export function appendChartPoint(points, point, cutoffMs, intervalMs = 5 * 60 * 1000) {
   if (!point) return points;
-  const previous = points[points.length - 1];
-  if (previous && eventBucketMs > 0 && point.t - previous.t < eventBucketMs) {
-    // Lightweight Charts uses second-resolution timestamps. Replacing a nearby
-    // point keeps the latest live state in that second-sized event bucket,
-    // rather than emitting conflicting points at the same chart time.
-    point.t = previous.t;
-    points[points.length - 1] = point;
+  const bucket = candleBucketStart(point.t, intervalMs);
+  if (bucket === null) return points;
+  const last = points[points.length - 1];
+  if (last && last.t === bucket) {
+    updateCandle(last, point);
+  } else if (!last || bucket > last.t) {
+    const value = finite(point.combinedPrice);
+    if (value === null) return points;
+    points.push({
+      t: bucket,
+      open: value,
+      high: value,
+      low: value,
+      close: value,
+      underlyingPrice: point.underlyingPrice,
+      atmStrike: point.atmStrike,
+      callPrice: point.callPrice,
+      putPrice: point.putPrice,
+      callMove: null,
+      putMove: null,
+      combinedMove: null,
+      sampleCount: 1,
+    });
   } else {
-    points.push(point);
+    const existing = points.find((item) => item.t === bucket);
+    if (existing) updateCandle(existing, point);
   }
-  while (points.length && points[0].t < cutoffMs) points.shift();
+  const cutoff = finite(cutoffMs);
+  if (cutoff !== null) while (points.length && points[0].t < cutoff) points.shift();
   return points;
+}
+
+export function buildFiveMinuteCandles(points, cutoffMs = null, intervalMs = 5 * 60 * 1000) {
+  const candles = [];
+  for (const point of [...(points || [])].sort((a, b) => Number(a?.t) - Number(b?.t))) {
+    appendChartPoint(candles, point, cutoffMs, intervalMs);
+  }
+  return candles;
 }

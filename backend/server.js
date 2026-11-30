@@ -110,9 +110,10 @@ function computePayload(name) {
 
 function chartMeta(name, point) {
   return {
-    samplingMode: config.liveFeedEnabled ? 'event-driven' : 'snapshot',
-    eventBucketMs: config.liveFeedEnabled ? config.liveFeedEventBucketMs : config.pollIntervalMs,
-    fallbackIntervalMs: config.pollIntervalMs,
+    mode: 'atm-combined-candles',
+    intervalMs: 5 * 60 * 1000,
+    samplingMode: config.liveFeedEnabled ? 'dhan-full-packet-and-rest' : 'dhan-rest-snapshot',
+    source: 'Dhan ATM Call + Put lastPrice',
     retentionMs: config.chartHistoryMaxMs,
     point: point || chartHistory[name][chartHistory[name].length - 1] || null,
   };
@@ -168,11 +169,9 @@ function recordSnapshot(name, summary, t, { eventDriven = false, restState: next
   if (persist && !historyResetInFlight.has(name)) void historyStore.save(name, snapshot);
 
   const points = chartHistory[name];
-  const replacingChartBucket = eventDriven && points.length > 0 && t - points[points.length - 1].t < config.liveFeedEventBucketMs;
-  const previousChartPoint = replacingChartBucket ? points[points.length - 2] || null : points[points.length - 1] || null;
-  const chartPoint = buildChartPoint(snapshot, previousChartPoint, config.strikesEachSide);
-  appendChartPoint(points, chartPoint, t - config.chartHistoryMaxMs, eventDriven ? config.liveFeedEventBucketMs : 0);
-  updatePayload(name, chartPoint, nextRestState);
+  const chartPoint = buildChartPoint(snapshot);
+  appendChartPoint(points, chartPoint, t - config.chartHistoryMaxMs);
+  updatePayload(name, points[points.length - 1] || null, nextRestState);
   // The simulator consumes the current summary only. It never initiates a Dhan
   // REST request, and its engine ignores reset/start provisional windows.
   void paperTrading.process(name, latest[name], summary, t);
@@ -180,10 +179,14 @@ function recordSnapshot(name, summary, t, { eventDriven = false, restState: next
 
 function activeBandSubscriptions(sym, summary) {
   const strikes = sortedStrikes(summary.strikes);
+  const underlying = Number(summary.underlyingPrice);
+  const atmStrike = strikes.length && Number.isFinite(underlying)
+    ? strikes.reduce((best, strike) => Math.abs(strike - underlying) < Math.abs(best - underlying) ? strike : best, strikes[0])
+    : null;
   const { callStrikes, putStrikes } = itmStrikeSets(strikes, summary.underlyingPrice, config.strikesEachSide);
   const farSelection = farItmStrikeSets(strikes, summary.underlyingPrice, config.farOiStrikesEachSide, config.farOiSkipStrikes);
-  const selectedCallStrikes = [...new Set([...callStrikes, ...farSelection.callStrikes])];
-  const selectedPutStrikes = [...new Set([...putStrikes, ...farSelection.putStrikes])];
+  const selectedCallStrikes = [...new Set([...(atmStrike === null ? [] : [atmStrike]), ...callStrikes, ...farSelection.callStrikes])];
+  const selectedPutStrikes = [...new Set([...(atmStrike === null ? [] : [atmStrike]), ...putStrikes, ...farSelection.putStrikes])];
   if (!selectedCallStrikes.length && !selectedPutStrikes.length) return [];
   const optionSegment = sym.name === 'SENSEX' ? 'BSE_FNO' : 'NSE_FNO';
   const subscriptions = [{
@@ -468,9 +471,10 @@ app.get('/api/config', (_req, res) => {
     symbols: config.symbols.map((s) => s.name),
     strikesEachSide: config.strikesEachSide,
     chart: {
-      samplingMode: config.liveFeedEnabled ? 'event-driven' : 'snapshot',
-      eventBucketMs: config.liveFeedEnabled ? config.liveFeedEventBucketMs : config.pollIntervalMs,
-      fallbackIntervalMs: config.pollIntervalMs,
+      mode: 'atm-combined-candles',
+      intervalMs: 5 * 60 * 1000,
+      samplingMode: config.liveFeedEnabled ? 'dhan-full-packet-and-rest' : 'dhan-rest-snapshot',
+      source: 'Dhan ATM Call + Put lastPrice',
       retentionMs: config.chartHistoryMaxMs,
     },
     historyStorage: historyStore.getStatus(),
@@ -525,16 +529,17 @@ app.get('/api/chart/:symbol', (req, res) => {
   const name = req.params.symbol.toUpperCase();
   if (!chartHistory[name]) return res.status(404).json({ error: 'unknown symbol' });
   const requestedFrom = Number(req.query.from);
-  const points = Number.isFinite(requestedFrom)
+  const candles = Number.isFinite(requestedFrom)
     ? chartHistory[name].filter((point) => point.t >= requestedFrom)
     : chartHistory[name];
   res.json({
     symbol: name,
-    samplingMode: config.liveFeedEnabled ? 'event-driven' : 'snapshot',
-    eventBucketMs: config.liveFeedEnabled ? config.liveFeedEventBucketMs : config.pollIntervalMs,
-    fallbackIntervalMs: config.pollIntervalMs,
+    mode: 'atm-combined-candles',
+    intervalMs: 5 * 60 * 1000,
+    samplingMode: config.liveFeedEnabled ? 'dhan-full-packet-and-rest' : 'dhan-rest-snapshot',
+    source: 'Dhan ATM Call + Put lastPrice',
     retentionMs: config.chartHistoryMaxMs,
-    points,
+    candles,
   });
 });
 

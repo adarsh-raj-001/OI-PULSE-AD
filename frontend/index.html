@@ -237,29 +237,21 @@
 
 <main id="farOiCards" data-far-view></main>
 
-<section class="chart-panel" aria-label="Historical market chart" data-live-view>
+<section class="chart-panel" aria-label="ATM Call plus Put five-minute candlestick chart" data-live-view>
   <div class="chart-head">
     <div class="chart-title-row">
-      <div><div class="chart-title">Market history · ITM order flow</div><div class="chart-sub">Each pane has its own vertical axis. Select a data line below to make it that pane’s axis driver, so unrelated lines cannot distort its scale.</div></div>
-      <div class="chart-status" id="chartStatus">Waiting for live history</div>
+      <div><div class="chart-title">ATM Call + Put premium · 5-minute candles</div><div class="chart-sub">Each candle is the absolute combined ATM premium: ATM Call last price + ATM Put last price, sourced from Dhan. A red candle means the combined premium closed below its candle open.</div></div>
+      <div class="chart-status" id="chartStatus">Waiting for live Dhan candles</div>
     </div>
-    <div class="chart-toolbar" id="chartToolbar" aria-label="Chart controls">
+    <div class="chart-toolbar" id="chartToolbar" aria-label="Candlestick chart controls">
       <button class="chart-control chart-range" data-chart-range="1800000">30M</button>
       <button class="chart-control chart-range active" data-chart-range="10800000">3H</button>
       <button class="chart-control chart-range" data-chart-range="36000000">10H</button>
       <button class="chart-control" id="chartResetView" type="button">Reset view</button>
-      <span class="chart-divider"></span>
-      <button class="chart-control chart-metric metric-price active" data-chart-pane="price">Price + premiums</button>
-      <button class="chart-control chart-metric metric-oi active" data-chart-pane="oi">OI + change</button>
-      <button class="chart-control chart-metric metric-book active" data-chart-pane="book">Bid − ask</button>
     </div>
-    <div class="chart-series-controls" id="chartSeriesControls" aria-label="Individual chart line controls"><span class="chart-series-label">Axis line</span><button class="chart-control chart-series focused" data-chart-series="underlyingPrice">Underlying</button><button class="chart-control chart-series" data-chart-series="callPrice">Call premium</button><button class="chart-control chart-series" data-chart-series="putPrice">Put premium</button><button class="chart-control chart-series focused" data-chart-series="callOi">Call OI</button><button class="chart-control chart-series" data-chart-series="putOi">Put OI</button><button class="chart-control chart-series" data-chart-series="callOiChange">Call OI Δ</button><button class="chart-control chart-series" data-chart-series="putOiChange">Put OI Δ</button><button class="chart-control chart-series focused" data-chart-series="callBidAskDifference">Call bid − ask</button><button class="chart-control chart-series" data-chart-series="putBidAskDifference">Put bid − ask</button><button class="chart-control chart-series" data-chart-series="callBidAskImbalance">Call imbalance</button><button class="chart-control chart-series" data-chart-series="putBidAskImbalance">Put imbalance</button></div>
   </div>
-  <div class="chart-legend" aria-label="Chart series legend">
-    <span><i class="legend-dot" style="background:#4FD8E8"></i>Underlying price</span><span><i class="legend-dot" style="background:#F0B93D"></i>Call / Put premium</span><span><i class="legend-dot" style="background:#A78BFA"></i>Current Call / Put OI</span><span><i class="legend-dot" style="background:#34D399"></i>Event OI change</span><span><i class="legend-dot" style="background:#FB6F6F"></i>Bid − ask quantity</span>
-  </div>
-  <div class="chart-stage" id="marketChart"><div class="chart-empty" id="chartEmpty">Connect to the live Dhan backend to load up to 10 hours of retained market history.</div></div>
-  <div class="chart-note">Live-feed updates create event-driven points using source timestamps; nearby updates are coalesced to avoid conflicting same-second chart points. Drag inside a pane to pan horizontally. Select an <strong>Axis line</strong>, then drag that pane’s right-side axis vertically to scale only that line. Wheel and pinch zoom are enabled for the selected pane; the separate price, OI, and bid/ask panes remain isolated. Missing quote fields remain gaps rather than invented values. OI change is calculated against the immediately preceding retained point in the current ITM-only contract sets. <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts™</a> · Copyright (c) 2025 TradingView, Inc.</div>
+  <div class="chart-stage" id="marketChart"><div class="chart-empty" id="chartEmpty">Connect to the live Dhan backend to load up to 10 hours of retained ATM candles.</div></div>
+  <div class="chart-note">Open, high, low, and close are built only from valid Dhan ATM Call + Put last prices. The ATM strike is reselected from the nearest available strike whenever the underlying moves; the candle updates only after the new ATM pair has valid prices. Drag inside the chart to pan, use the wheel or pinch to zoom, and drag the right price axis vertically to scale it. <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts™</a> · Copyright (c) 2025 TradingView, Inc.</div>
 </section>
 
 <section class="paper-panel" id="paperTrades" data-paper-view aria-label="Paper trade records"></section>
@@ -379,9 +371,8 @@ let selectedPaperPortfolio = 'portfolio1';
 let selectedPaperRecordPortfolio = 'all';
 let expanded = { m5:false, m30:false, h3:false }; // per-window expand state, survives re-renders
 const chartState = {
-  chart:null, series:{}, points:[], symbol:null, loadToken:0,
-  rangeMs:3*60*60*1000, retentionMs:10*60*60*1000,
-  visible:{ price:true, oi:true, book:true }, focus:{ price:'underlyingPrice', oi:'callOi', book:'callBidAskDifference' }, loaded:false,
+  chart:null, series:null, points:[], symbol:null, loadToken:0,
+  rangeMs:3*60*60*1000, retentionMs:10*60*60*1000, loaded:false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -412,185 +403,90 @@ function fmtSignedPoints(n){ const v=finite(n); return v===null ? '—' : (v>0?'
 function fmtStamp(t){ return t ? new Date(t).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'medium'}) : '—'; }
 function fmtSeconds(seconds){ const value=Math.max(0,Math.floor(Number(seconds)||0)); if (!value) return 'Off'; if (value<60) return `${value}s`; const minutes=Math.floor(value/60), remain=value%60; return remain ? `${minutes}m ${remain}s` : `${minutes}m`; }
 
-function chartTime(point){ const t=finite(point?.t); return t===null ? null : Math.floor(t/1000); }
-function chartValue(point, key){ return finite(point?.[key]); }
-function chartData(points, key, kind='line', color=null){
-  return points.flatMap(point => {
-    const time = chartTime(point), value = chartValue(point, key);
-    if (time===null) return [];
-    if (value===null) return [{ time }];
-    if (kind==='hist') return [{ time, value, color: value>=0 ? color?.positive : color?.negative }];
-    return [{ time, value }];
+function chartTime(candle){ const t=finite(candle?.t); return t===null ? null : Math.floor(t/1000); }
+function candleData(candles){
+  return candles.flatMap(candle => {
+    const time=chartTime(candle), open=finite(candle?.open), high=finite(candle?.high), low=finite(candle?.low), close=finite(candle?.close);
+    return time===null || [open,high,low,close].some(value=>value===null) ? [] : [{time,open,high,low,close}];
   });
 }
-
 function setChartStatus(text){ $('chartStatus').textContent=text; }
 function setChartEmpty(text, visible=true){ $('chartEmpty').textContent=text; $('chartEmpty').style.display=visible?'flex':'none'; }
-function chartCadenceText(meta={}){
-  if (meta.samplingMode==='event-driven') {
-    const bucket=Math.max(1,Math.round((Number(meta.eventBucketMs)||1000)/1000));
-    return `live events · ${bucket}s merge`;
-  }
-  return `${Math.max(1,Math.round((Number(meta.fallbackIntervalMs)||3000)/1000))}s snapshots`;
-}
+function chartCadenceText(meta={}){ return `${Math.round((Number(meta.intervalMs)||300000)/60000)}m Dhan ATM candles`; }
 
 function createMarketChart(){
   if (chartState.chart || !window.LightweightCharts) return chartState.chart;
-  const container = $('marketChart');
-  const L = window.LightweightCharts;
-  const chart = L.createChart(container, {
-    autoSize:true, height:560,
-    layout:{ background:{type:'solid',color:'#0E131C'}, textColor:'#8A94A6', fontFamily:"'IBM Plex Mono', ui-monospace, monospace", fontSize:10, panes:{separatorColor:'#232A38', separatorHoverColor:'rgba(79,216,232,.24)', enableResize:true} },
-    grid:{ vertLines:{color:'rgba(35,42,56,.72)'}, horzLines:{color:'rgba(35,42,56,.72)'} },
-    rightPriceScale:{visible:true, borderColor:'#232A38', autoScale:true},
-    leftPriceScale:{visible:false, borderColor:'#232A38', autoScale:true},
-    timeScale:{borderColor:'#232A38', timeVisible:true, secondsVisible:true, rightOffset:4, barSpacing:5, minBarSpacing:.5},
-    crosshair:{mode:L.CrosshairMode.Normal, vertLine:{color:'rgba(79,216,232,.42)', labelBackgroundColor:'#1A2631'}, horzLine:{color:'rgba(79,216,232,.30)', labelBackgroundColor:'#1A2631'}},
-    handleScroll:{mouseWheel:true, pressedMouseMove:true, horzTouchDrag:true, vertTouchDrag:true},
+  const container=$('marketChart'), L=window.LightweightCharts;
+  const chart=L.createChart(container,{
+    autoSize:true,height:500,
+    layout:{background:{type:'solid',color:'#0E131C'},textColor:'#8A94A6',fontFamily:"'IBM Plex Mono', ui-monospace, monospace",fontSize:10},
+    grid:{vertLines:{color:'rgba(35,42,56,.72)'},horzLines:{color:'rgba(35,42,56,.72)'}},
+    rightPriceScale:{visible:true,borderColor:'#232A38',autoScale:true,scaleMargins:{top:.12,bottom:.12}},
+    timeScale:{borderColor:'#232A38',timeVisible:true,secondsVisible:false,rightOffset:5,barSpacing:9,minBarSpacing:2},
+    crosshair:{mode:L.CrosshairMode.Normal,vertLine:{color:'rgba(79,216,232,.45)',labelBackgroundColor:'#1A2631'},horzLine:{color:'rgba(79,216,232,.30)',labelBackgroundColor:'#1A2631'}},
+    handleScroll:{mouseWheel:true,pressedMouseMove:true,horzTouchDrag:true, vertTouchDrag:true},
     handleScale:{axisPressedMouseMove:true, mouseWheel:true, pinch:true},
   });
-  chart.addPane(); chart.addPane();
   chartState.chart=chart;
-  const add=(key, definition, options, pane=0)=>chartState.series[key]=chart.addSeries(definition, {lastValueVisible:false, priceLineVisible:false, ...options}, pane);
-  add('underlyingPrice', L.AreaSeries, {lineColor:'#4FD8E8', topColor:'rgba(79,216,232,.20)', bottomColor:'rgba(79,216,232,0)', lineWidth:2, priceFormat:{type:'price',precision:2,minMove:.01}, priceScaleId:'right'}, 0);
-  add('callPrice', L.LineSeries, {color:'#F0B93D', lineWidth:1, priceFormat:{type:'price',precision:2,minMove:.01}, priceScaleId:'series-callPrice'}, 0);
-  add('putPrice', L.LineSeries, {color:'#FB8A5F', lineWidth:1, priceFormat:{type:'price',precision:2,minMove:.01}, priceScaleId:'series-putPrice'}, 0);
-  add('callOi', L.LineSeries, {color:'#A78BFA', lineWidth:2, priceScaleId:'right'}, 1);
-  add('putOi', L.LineSeries, {color:'#C4B5FD', lineWidth:1, lineStyle:L.LineStyle.Dashed, priceScaleId:'series-putOi'}, 1);
-  add('callOiChange', L.HistogramSeries, {priceScaleId:'series-callOiChange', base:0}, 1);
-  add('putOiChange', L.HistogramSeries, {priceScaleId:'series-putOiChange', base:0}, 1);
-  add('callBidAskDifference', L.HistogramSeries, {priceScaleId:'right', base:0}, 2);
-  add('putBidAskDifference', L.HistogramSeries, {priceScaleId:'series-putBidAskDifference', base:0}, 2);
-  add('callBidAskImbalance', L.LineSeries, {color:'#34D399', lineWidth:1, priceScaleId:'series-callBidAskImbalance', priceFormat:{type:'percent',precision:1,minMove:.1}}, 2);
-  add('putBidAskImbalance', L.LineSeries, {color:'#F472B6', lineWidth:1, priceScaleId:'series-putBidAskImbalance', priceFormat:{type:'percent',precision:1,minMove:.1}}, 2);
-  chart.panes()[0]?.setHeight?.(210); chart.panes()[1]?.setHeight?.(175); chart.panes()[2]?.setHeight?.(150);
-  applyChartScales();
+  chartState.series=chart.addSeries(L.CandlestickSeries,{upColor:'#34D399',downColor:'#FB6F6F',borderUpColor:'#34D399',borderDownColor:'#FB6F6F',wickUpColor:'#34D399',wickDownColor:'#FB6F6F',priceFormat:{type:'price',precision:2,minMove:.01},lastValueVisible:true,priceLineVisible:false});
   return chart;
 }
 
-const chartSeriesConfig = [
-  ['underlyingPrice','price','line'], ['callPrice','price','line'], ['putPrice','price','line'],
-  ['callOi','oi','line'], ['putOi','oi','line'],
-  ['callOiChange','oi','hist',{positive:'rgba(52,211,153,.72)',negative:'rgba(251,111,111,.72)'}],
-  ['putOiChange','oi','hist',{positive:'rgba(167,139,250,.72)',negative:'rgba(196,181,253,.35)'}],
-  ['callBidAskDifference','book','hist',{positive:'rgba(52,211,153,.72)',negative:'rgba(251,111,111,.72)'}],
-  ['putBidAskDifference','book','hist',{positive:'rgba(167,139,250,.72)',negative:'rgba(244,114,182,.66)'}],
-  ['callBidAskImbalance','book','line'], ['putBidAskImbalance','book','line'],
-];
-
-function syncChartControls(){
-  document.querySelectorAll('.chart-metric').forEach(button=>button.classList.toggle('active',chartState.visible[button.dataset.chartPane]));
-  document.querySelectorAll('.chart-series').forEach(button=>{
-    const config=chartSeriesConfig.find(([key])=>key===button.dataset.chartSeries);
-    const focused=config && chartState.focus[config[1]]===config[0];
-    button.classList.toggle('focused',focused);
-    button.setAttribute('aria-pressed',focused?'true':'false');
-  });
+function setChartData(candles,symbolName,meta={}){
+  const chart=createMarketChart();
+  chartState.points=[...candles].filter(candle=>chartTime(candle)!==null).sort((a,b)=>a.t-b.t);
+  chartState.symbol=symbolName; chartState.retentionMs=Number(meta.retentionMs)||chartState.retentionMs; chartState.loaded=true;
+  if(!chartState.points.length){setChartEmpty('The backend is live, but candles will appear after the first valid ATM Call and Put prices arrive from Dhan.');setChartStatus('Awaiting ATM pair');return;}
+  chartState.series.setData(candleData(chartState.points));
+  setChartEmpty('',false); setChartRange(chartState.rangeMs,true);
+  const latest=chartState.points.at(-1), span=chartState.points.length>1?latest.t-chartState.points[0].t:0;
+  setChartStatus(`${symbolName} · ATM ${fmtInt(latest.atmStrike)} · ${fmtPrice(latest.close)} combined · ${chartState.points.length} candles · ${chartCadenceText(meta)} · ${fmtAgo(span)||'warming'}`);
 }
 
-function applyChartScales(){
-  for (const [key,group] of chartSeriesConfig) chartState.series[key]?.applyOptions({priceScaleId:chartState.focus[group]===key?'right':`series-${key}`});
-}
-
-function applyChartVisibility(){
-  for (const [key,group] of chartSeriesConfig) chartState.series[key]?.applyOptions({visible:chartState.visible[group]});
-  syncChartControls();
-}
-
-function setChartSeriesFocus(key){
-  const config=chartSeriesConfig.find(([seriesKey])=>seriesKey===key);
-  if (!config) return;
-  const [,group]=config;
-  chartState.focus[group]=key;
-  chartState.visible[group]=true;
-  applyChartScales();
-  chartState.series[key]?.priceScale?.().applyOptions({autoScale:true});
-  applyChartVisibility();
-}
-
-function setChartData(points, symbolName, meta={}){
-  const chart = createMarketChart();
-  chartState.points = [...points].filter(point=>chartTime(point)!==null).sort((a,b)=>a.t-b.t);
-  chartState.symbol = symbolName;
-  chartState.retentionMs = Number(meta.retentionMs) || chartState.retentionMs;
-  chartState.loaded = true;
-  if (!chartState.points.length){ setChartEmpty('The backend is live, but historical chart points will appear after the first successful Dhan sample.'); setChartStatus('Awaiting first live sample'); return; }
-  for (const [key,,kind,color] of chartSeriesConfig) chartState.series[key].setData(chartData(chartState.points,key,kind,color));
-  applyChartVisibility();
-  setChartEmpty('',false);
-  setChartRange(chartState.rangeMs, true);
-  const span = chartState.points.length>1 ? chartState.points.at(-1).t-chartState.points[0].t : 0;
-  setChartStatus(`${symbolName} · ${chartState.points.length.toLocaleString('en-IN')} points · ${chartCadenceText(meta)} · ${fmtAgo(span) || 'warming'}`);
-}
-
-function setChartRange(rangeMs, preserve=false){
+function setChartRange(rangeMs,preserve=false){
   chartState.rangeMs=Number(rangeMs);
   document.querySelectorAll('.chart-range').forEach(btn=>btn.classList.toggle('active',Number(btn.dataset.chartRange)===chartState.rangeMs));
-  const points=chartState.points, chart=chartState.chart;
-  if (!chart || !points.length) return;
-  if (chartState.rangeMs>=chartState.retentionMs || points.length<2){ chart.timeScale().fitContent(); return; }
-  const last=points.at(-1).t, first=Math.max(points[0].t,last-chartState.rangeMs);
+  const points=chartState.points,chart=chartState.chart;
+  if(!chart||!points.length)return;
+  if(chartState.rangeMs>=chartState.retentionMs||points.length<2){chart.timeScale().fitContent();return;}
+  const last=points.at(-1).t,first=Math.max(points[0].t,last-chartState.rangeMs);
   chart.timeScale().setVisibleRange({from:Math.floor(first/1000),to:Math.floor(last/1000)});
-  if (!preserve) chart.timeScale().scrollToRealTime();
+  if(!preserve)chart.timeScale().scrollToRealTime();
 }
 
 function ingestChartPoint(point, symbolName, meta={}){
-  if (!point || symbolName!==symbol) return;
-  if (!chartState.loaded || chartState.symbol!==symbolName){ return; }
-  const time=chartTime(point), last=chartState.points.at(-1), lastTime=chartTime(last);
-  if (time===null || (lastTime!==null && time<lastTime)) return;
-  if (time===lastTime) chartState.points[chartState.points.length-1]=point;
-  else chartState.points.push(point);
+  if(!point||symbolName!==symbol||!chartState.loaded||chartState.symbol!==symbolName)return;
+  const time=chartTime(point),last=chartState.points.at(-1),lastTime=chartTime(last);
+  if(time===null||(lastTime!==null&&time<lastTime))return;
+  if(time===lastTime)chartState.points[chartState.points.length-1]=point;else chartState.points.push(point);
   const cutoff=point.t-(Number(meta.retentionMs)||chartState.retentionMs);
-  while(chartState.points.length && chartState.points[0].t<cutoff) chartState.points.shift();
-  for (const [key,,kind,color] of chartSeriesConfig){
-    const value=chartValue(point,key);
-    const item=value===null ? {time} : kind==='hist' ? {time,value,color:value>=0?color?.positive:color?.negative}:{time,value};
-    chartState.series[key]?.update(item);
-  }
-  const span=chartState.points.length>1 ? chartState.points.at(-1).t-chartState.points[0].t : 0;
-  setChartStatus(`${symbolName} · ${chartState.points.length.toLocaleString('en-IN')} points · ${chartCadenceText(meta)} · ${fmtAgo(span) || 'warming'}`);
+  while(chartState.points.length&&chartState.points[0].t<cutoff)chartState.points.shift();
+  chartState.series.update(candleData([point])[0]);
+  const latest=chartState.points.at(-1),span=chartState.points.length>1?latest.t-chartState.points[0].t:0;
+  setChartStatus(`${symbolName} · ATM ${fmtInt(latest.atmStrike)} · ${fmtPrice(latest.close)} combined · ${chartState.points.length} candles · ${chartCadenceText(meta)} · ${fmtAgo(span)||'warming'}`);
 }
 
 async function loadChartHistory(symbolName){
-  if (!backendUrl) return;
-  const token=++chartState.loadToken;
-  chartState.loaded=false; chartState.symbol=symbolName;
-  setChartEmpty('Loading retained Dhan chart history…'); setChartStatus(`${symbolName} · loading history`);
+  if(!backendUrl)return;
+  const token=++chartState.loadToken; chartState.loaded=false; chartState.symbol=symbolName;
+  setChartEmpty('Loading retained Dhan ATM candle history…');setChartStatus(`${symbolName} · loading candles`);
   try{
-    const res=await fetch(backendUrl.replace(/\/$/,'') + '/api/chart/' + encodeURIComponent(symbolName));
-    if (!res.ok) throw new Error('history unavailable');
-    const payload=await res.json();
-    if (token!==chartState.loadToken || symbol!==symbolName) return;
-    const livePoint=latestData[symbolName]?.chart?.point;
-    const points=Array.isArray(payload.points)?payload.points:[];
-    if (livePoint && (!points.length || livePoint.t>points.at(-1).t)) points.push(livePoint);
-    setChartData(points,symbolName,payload);
+    const res=await fetch(backendUrl.replace(/\/$/,'')+'/api/chart/'+encodeURIComponent(symbolName));
+    if(!res.ok)throw new Error('history unavailable');
+    const payload=await res.json(); if(token!==chartState.loadToken||symbol!==symbolName)return;
+    const liveCandle=latestData[symbolName]?.chart?.point;
+    const candles=Array.isArray(payload.candles)?payload.candles:[];
+    if(liveCandle&&(!candles.length||liveCandle.t>=candles.at(-1).t))candles[candles.length-1]?.t===liveCandle.t?candles[candles.length-1]=liveCandle:candles.push(liveCandle);
+    setChartData(candles,symbolName,payload);
   }catch(_){
-    if (token!==chartState.loadToken || symbol!==symbolName) return;
-    chartState.loaded=false;
-    setChartEmpty('Historical chart unavailable until the live backend exposes retained chart history.');
-    setChartStatus(`${symbolName} · history unavailable`);
+    if(token!==chartState.loadToken||symbol!==symbolName)return;
+    chartState.loaded=false;setChartEmpty('Historical chart unavailable until the live Dhan backend exposes retained ATM candles.');setChartStatus(`${symbolName} · history unavailable`);
   }
 }
 
 $('chartToolbar').addEventListener('click',(event)=>{
-  if (event.target.closest('#chartResetView')){
-    chartState.chart?.timeScale().fitContent();
-    Object.values(chartState.focus).forEach(key=>chartState.series[key]?.priceScale?.().applyOptions({autoScale:true}));
-    return;
-  }
-  const range=event.target.closest('.chart-range');
-  if (range) return setChartRange(range.dataset.chartRange);
-  const metric=event.target.closest('.chart-metric');
-  if (!metric) return;
-  const key=metric.dataset.chartPane;
-  chartState.visible[key]=!chartState.visible[key];
-  applyChartVisibility();
-});
-$('chartSeriesControls').addEventListener('click',(event)=>{
-  const series=event.target.closest('.chart-series');
-  if (series) setChartSeriesFocus(series.dataset.chartSeries);
+  if(event.target.closest('#chartResetView')){chartState.chart?.timeScale().fitContent();chartState.series?.priceScale?.().applyOptions({autoScale:true});return;}
+  const range=event.target.closest('.chart-range');if(range)return setChartRange(range.dataset.chartRange);
 });
 
 function strengthPanel(windows){
