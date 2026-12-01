@@ -237,10 +237,10 @@
 
 <main id="farOiCards" data-far-view></main>
 
-<section class="chart-panel" aria-label="ATM Call plus Put five-minute candlestick chart" data-live-view>
+<section class="chart-panel" aria-label="signed ATM Call/Put five-minute candlestick chart" data-live-view>
   <div class="chart-head">
     <div class="chart-title-row">
-      <div><div class="chart-title">ATM Call + Put premium · 5-minute candles</div><div class="chart-sub">Each candle is the absolute combined ATM premium: ATM Call last price + ATM Put last price, sourced from Dhan. A red candle means the combined premium closed below its candle open.</div></div>
+      <div><div class="chart-title">Signed ATM Call + Put premium · 5-minute candles</div><div class="chart-sub">Each candle is the signed ATM premium: positive ATM Call last price + negative ATM Put last price, sourced from Dhan. A red candle means the combined premium closed below its candle open.</div></div>
       <div class="chart-status" id="chartStatus">Waiting for live Dhan candles</div>
     </div>
     <div class="chart-toolbar" id="chartToolbar" aria-label="Candlestick chart controls">
@@ -251,7 +251,7 @@
     </div>
   </div>
   <div class="chart-stage" id="marketChart"><div class="chart-empty" id="chartEmpty">Connect to the live Dhan backend to load up to 10 hours of retained ATM candles.</div></div>
-  <div class="chart-note">Open, high, low, and close are built only from valid Dhan ATM Call + Put last prices. The ATM strike is reselected from the nearest available strike whenever the underlying moves; the candle updates only after the new ATM pair has valid prices. Drag inside the chart to pan, use the wheel or pinch to zoom, and drag the right price axis vertically to scale it. <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts™</a> · Copyright (c) 2025 TradingView, Inc.</div>
+  <div class="chart-note">Open, high, low, and close are built only from valid Dhan ATM prices; Call is positive and Put is negative. The ATM strike is reselected from the nearest available strike whenever the underlying moves; the candle updates only after the new ATM pair has valid prices. Drag inside the chart to pan, use the wheel or pinch to zoom, and drag the right price axis vertically to scale it. <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts™</a> · Copyright (c) 2025 TradingView, Inc.</div>
 </section>
 
 <section class="paper-panel" id="paperTrades" data-paper-view aria-label="Paper trade records"></section>

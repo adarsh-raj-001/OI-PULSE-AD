@@ -1,6 +1,8 @@
 // Chart helpers for the ATM combined-premium candlestick chart.
 // Every price comes from the current Dhan option-chain/live snapshot. The
-// candle value is the ATM call premium + ATM put premium (the ATM straddle).
+// Call premium is positive and Put premium is negative. The candle value is
+// their signed sum, preserving the directional convention requested by the
+// dashboard while retaining the raw Dhan Put price for auditability.
 const finite = (value) => {
   if (value === null || value === undefined || value === '') return null;
   const number = Number(value);
@@ -35,14 +37,16 @@ export function buildChartPoint(snapshot) {
   const atmStrike = nearestStrike(strikes, underlyingPrice);
   const atm = atmStrike === null ? null : snapshot?.strikes?.[atmStrike];
   const callPrice = legPrice(atm?.ce);
-  const putPrice = legPrice(atm?.pe);
-  if (timestamp === null || underlyingPrice === null || atmStrike === null || callPrice === null || putPrice === null) return null;
+  const putRawPrice = legPrice(atm?.pe);
+  if (timestamp === null || underlyingPrice === null || atmStrike === null || callPrice === null || putRawPrice === null) return null;
+  const putPrice = -putRawPrice;
   return {
     t: timestamp,
     underlyingPrice,
     atmStrike,
     callPrice,
     putPrice,
+    putRawPrice,
     combinedPrice: callPrice + putPrice,
   };
 }
@@ -66,6 +70,7 @@ function updateCandle(candle, point) {
   candle.atmStrike = point.atmStrike;
   candle.callPrice = point.callPrice;
   candle.putPrice = point.putPrice;
+  candle.putRawPrice = point.putRawPrice;
   candle.callMove = previousCall === null ? null : point.callPrice - previousCall;
   candle.putMove = previousPut === null ? null : point.putPrice - previousPut;
   candle.combinedMove = previousCombined === null ? null : value - previousCombined;
@@ -94,6 +99,7 @@ export function appendChartPoint(points, point, cutoffMs, intervalMs = 5 * 60 * 
       atmStrike: point.atmStrike,
       callPrice: point.callPrice,
       putPrice: point.putPrice,
+      putRawPrice: point.putRawPrice,
       callMove: null,
       putMove: null,
       combinedMove: null,
