@@ -72,6 +72,12 @@ const restState = Object.fromEntries(config.symbols.map((s) => [s.name, 'startin
 const liveInstrumentRefs = new Map();
 let liveFeedStatus = { state: config.liveFeedEnabled ? 'waiting' : 'disabled', lastEventAt: null };
 let liveFeed = null;
+const collectorState = {
+  lastPollStartedAt: null,
+  lastPollCompletedAt: null,
+  lastPollErrorAt: null,
+  lastPollError: null,
+};
 
 
 function computePayload(name) {
@@ -299,9 +305,13 @@ async function pollSymbol(sym) {
   if (!marketSessionState.active) return { retryAfterMs: 30_000 };
   if (pollInFlight.has(sym.name)) return;
   pollInFlight.add(sym.name);
+  collectorState.lastPollStartedAt = Date.now();
   try {
     const summary = await source.fetchSnapshot(sym);
     const t = Date.now();
+    collectorState.lastPollCompletedAt = t;
+    collectorState.lastPollErrorAt = null;
+    collectorState.lastPollError = null;
     markOptionQuoteTimes(summary, t);
     const hasRetainedHistory = history[sym.name].length > 0;
     liveState[sym.name] = cloneSummary(summary);
@@ -326,6 +336,8 @@ async function pollSymbol(sym) {
     }
     return { retryAfterMs: 0 };
   } catch (err) {
+    collectorState.lastPollErrorAt = Date.now();
+    collectorState.lastPollError = err?.message || String(err);
     console.error(`[poll:${sym.name}]`, err.message);
     const nextRestState = err.status === 429 ? 'rate-limited' : 'error';
     if (latest[sym.name]) updatePayload(sym.name, chartHistory[sym.name][chartHistory[sym.name].length - 1], nextRestState);
@@ -462,7 +474,17 @@ const app = express();
 app.use(cors({ origin: config.allowedOrigin }));
 app.use(express.json());
 
-app.get('/api/health', (_req, res) => res.json({ ok: true, time: Date.now() }));
+app.get('/api/health', (_req, res) => res.json({
+  ok: true,
+  time: Date.now(),
+  marketSession: { ...marketSessionState },
+  collector: {
+    state: marketSessionState.active ? 'running' : 'paused',
+    ...collectorState,
+    liveFeed: { ...liveFeedStatus },
+  },
+  historyStorage: historyStore.getStatus(),
+}));
 
 app.get('/api/config', (_req, res) => {
   res.json({

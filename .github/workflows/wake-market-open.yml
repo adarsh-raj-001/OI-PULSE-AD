@@ -1,16 +1,22 @@
-name: Wake OI Pulse at market open
+name: Keep OI Pulse collecting during market hours
 
 on:
   schedule:
-    # GitHub Actions schedules are UTC. 03:45 UTC is 09:15 Asia/Kolkata.
-    - cron: '45 3 * * 1-5'
-  workflow_dispatch:
+    # GitHub Actions schedules are UTC. The India cash session is
+    # 09:15–15:30 Asia/Kolkata = 03:45–10:00 UTC. Render's free web service
+    # can sleep after inactivity, so a single 09:15 wake is not enough.
+    # Keep the public health endpoint warm every five minutes while the
+    # server-side Dhan poller and WebSocket are meant to be active.
+    - cron: '45,50,55 3 * * 1-5'
+    - cron: '*/5 4-9 * * 1-5'
+    - cron: '0 10 * * 1-5'
+    - workflow_dispatch:
 
 permissions: {}
 
 jobs:
   wake-render:
-    name: Wake Render for the India market session
+    name: Keep Render awake for the India market session
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:

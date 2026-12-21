@@ -185,15 +185,31 @@ Pulse therefore labels the history as **event-driven live data** rather than
 claiming exchange-native every-trade capture. It is intended as a market-data
 dashboard, not an execution system or a trading recommendation.
 
-### Keeping a Render service awake
+### Keeping a Render service awake and collecting in the background
 
-On Render, the backend requests its own `/api/health` endpoint once a minute
-using the built-in `RENDER_EXTERNAL_URL`. This avoids a hardcoded deployment
-URL. If another host does not provide that variable, set `SELF_PING_URL` to
-the public backend URL. The browser now preserves the last live state and
-retries an interrupted SSE connection with capped exponential backoff instead
-of falling back to simulated data after four seconds. A service that is already
-asleeep still needs an external uptime monitor or a non-sleeping hosting plan.
+The Dhan poller and WebSocket run in the backend process; the browser is only a
+viewer. Closing Safari or the iPhone app must not stop collection. On Render,
+the backend requests its own `/api/health` endpoint once a minute using the
+built-in `RENDER_EXTERNAL_URL`. This helps while the process is already awake,
+but a self-ping cannot wake a Render free service after Render has suspended it.
+
+The repository therefore also includes
+`.github/workflows/wake-market-open.yml`. GitHub Actions calls the public
+health endpoint every five minutes from 09:15 through 15:30 Asia/Kolkata on
+weekdays. That external request wakes the service at the start of the session
+and keeps it running even when the dashboard is closed. The endpoint returns
+the market-session state, last poll timestamps, last poll error, live-feed
+state, and history-store status, so a deployment monitor can distinguish a
+healthy background collector from a merely reachable HTTP process. The
+workflow contains no Dhan or database credentials.
+
+Keep that workflow enabled in the GitHub repository and update its public
+Render URL if the backend URL changes. If another host does not provide its
+public URL to the process, set `SELF_PING_URL` to the public backend URL. The
+browser preserves the last live state and retries an interrupted SSE connection
+with capped exponential backoff instead of falling back to simulated data after
+four seconds. A non-sleeping hosting plan or an external uptime monitor is
+still required if GitHub Actions is disabled.
 
 ### Durable 5-minute, 30-minute, and 3-hour OI history
 
