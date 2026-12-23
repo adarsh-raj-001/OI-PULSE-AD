@@ -11,6 +11,8 @@ assert.match(workflow, /workflow_dispatch:/, 'manual workflow testing must remai
 assert.match(workflow, /permissions:\s*\{\}/, 'the health wake must not request repository permissions');
 assert.match(workflow, /https:\/\/oi-pulse-backend-60u1\.onrender\.com\/api\/health/, 'the wake must use only the public health endpoint');
 assert.match(workflow, /--retry 2/, 'a Render cold start should receive bounded retry coverage');
+assert.match(workflow, /--retry-all-errors/, 'transient Render transport and rate-limit errors must be retried');
+assert.match(workflow, /2\?\?\|429/, 'Render HTTP 429 responses must not mark the keepalive as broken');
 assert.match(workflow, /every five minutes/i, 'the workflow must document continuous market-hours keepalive rather than a one-time wake');
 assert.doesNotMatch(workflow, /DHAN_|OI_HISTORY_DATABASE_URL|DATABASE_URL|Authorization:/, 'the wake workflow must not contain market or database credentials');
 assert.match(server, /app\.get\('\/api\/health'/, 'the backend must expose a lightweight wake endpoint');

@@ -22,8 +22,19 @@ jobs:
     steps:
       - name: Request the public health endpoint
         run: |
-          curl --fail --silent --show-error \
+          status=$(curl --silent --show-error \
             --max-time 90 \
             --retry 2 \
+            --retry-all-errors \
             --retry-delay 10 \
-            https://oi-pulse-backend-60u1.onrender.com/api/health
+            --output /tmp/oi-pulse-health.json \
+            --write-out '%{http_code}' \
+            https://oi-pulse-backend-60u1.onrender.com/api/health) || status="transport-error"
+          echo "OI Pulse health response: ${status}"
+          # Render can return 429 while its edge is rate-limiting a cold or
+          # recently-awakened service. That still proves the public service is
+          # reachable and should not make the keepalive job look broken.
+          case "${status}" in
+            2??|429) cat /tmp/oi-pulse-health.json || true ;;
+            *) echo "OI Pulse health request failed"; exit 1 ;;
+          esac
