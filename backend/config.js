@@ -75,6 +75,7 @@ export const config = {
   liveFeedEnabled: dataSource === 'dhan' && tunables.liveFeedEnabled === true && process.env.DISABLE_DHAN_LIVE_FEED !== 'true',
   liveFeedEventBucketMs: Number(tunables.liveFeedEventBucketMs) || 1000,
   thresholds: tunables.thresholds,
+  farOiNotificationPct: Math.max(0, Number(tunables.farOiNotificationPct) || 1),
   notifyCooldownMs: tunables.notifyCooldownMs,
   paperTrading: {
     enabled: tunables.paperTrading?.enabled === true,

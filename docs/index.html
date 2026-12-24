@@ -263,7 +263,7 @@
     <div class="notif-row">
       <div>
         <div class="t">Push notifications</div>
-        <div class="s" id="notifStatus">Alerts when OI near market crosses your threshold</div>
+        <div class="s" id="notifStatus">Alerts for near-ATM thresholds and 5-minute far Call/Put OI above +1%</div>
       </div>
       <button id="notifBtn">Enable</button>
     </div>
@@ -1078,7 +1078,7 @@ async function refreshNotifStatus(){
     const reg = await navigator.serviceWorker.getRegistration();
     const sub = reg && await reg.pushManager.getSubscription();
     if (sub){ btn.textContent='Disable'; btn.classList.add('off'); status.textContent='Alerts are on'; }
-    else { btn.textContent='Enable'; btn.classList.remove('off'); status.textContent='Alerts when OI near market crosses your threshold'; }
+    else { btn.textContent='Enable'; btn.classList.remove('off'); status.textContent='Alerts for near-ATM thresholds and 5-minute far Call/Put OI above +1%'; }
   } catch(_){}
 }
 

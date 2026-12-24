@@ -63,7 +63,21 @@ const WINDOW_LABEL = { m5: '5 min', m30: '30 min', h3: '3 hour' };
 
 // Checks a symbol's freshly computed window deltas against configured
 // thresholds and fires a (cooldown-limited) push notification per crossing.
-export function checkThresholds(symbol, windows) {
+function notifyFarOiSide(symbol, side, percentage, threshold) {
+  if (!(percentage > threshold)) return;
+  const cooldownKey = `far:${symbol}:m5:${side}`;
+  const now = Date.now();
+  if (lastNotified[cooldownKey] && now - lastNotified[cooldownKey] < config.notifyCooldownMs) return;
+  lastNotified[cooldownKey] = now;
+  const label = side === 'call' ? 'Call' : 'Put';
+  void sendToAll(
+    `${symbol} · Far OI ${label} above ${threshold}%`,
+    `5 min: far-strike ${label} OI increased +${percentage.toFixed(2)}% across the selected farther band.`,
+    cooldownKey
+  );
+}
+
+export function checkThresholds(symbol, windows, farOiWindows = null) {
   if (!notificationsEnabled || !subscriptions.length) return;
 
   for (const [key, win] of Object.entries(windows)) {
@@ -86,5 +100,15 @@ export function checkThresholds(symbol, windows) {
       `${label}: ${bandTotal > 0 ? '+' : ''}${Math.round(bandTotal).toLocaleString('en-IN')} contracts around the market strike.`,
       cooldownKey
     );
+  }
+
+  // Positive 5-minute far-strike growth qualifies; Call and Put are independent alerts.
+  const farM5 = farOiWindows?.m5;
+  if (farM5) {
+    const threshold = Number(config.farOiNotificationPct) || 1;
+    const callPct = Number(farM5.callItmOiChangePct);
+    const putPct = Number(farM5.putItmOiChangePct);
+    if (Number.isFinite(callPct)) notifyFarOiSide(symbol, 'call', callPct, threshold);
+    if (Number.isFinite(putPct)) notifyFarOiSide(symbol, 'put', putPct, threshold);
   }
 }

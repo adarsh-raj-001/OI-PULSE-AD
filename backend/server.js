@@ -154,7 +154,7 @@ function updatePayload(name, point, nextRestState = null) {
   payload.chart = chartMeta(name, point);
   payload.liveFeed = { ...liveFeedStatus };
   latest[name] = payload;
-  checkThresholds(name, payload.windows);
+  checkThresholds(name, payload.windows, payload.farOiWindows);
 }
 
 function recordSnapshot(name, summary, t, { eventDriven = false, restState: nextRestState = null, persist = true, allowDuringReset = false } = {}) {

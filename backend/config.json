@@ -44,6 +44,9 @@
     "h3": 500000
   },
 
+  "_farOiNotificationPct_comment": "Push a separate alert when the 5-minute far-strike Call or Put OI percentage is greater than this positive threshold.",
+  "farOiNotificationPct": 1,
+
   "_notifyCooldownMs_comment": "Minimum gap between two notifications for the same symbol+window, so a sustained move above threshold doesn't spam you every poll cycle.",
   "notifyCooldownMs": 600000,
   "_paperTrading_comment": "Paper-only simulator defaults. Each persisted portfolio has independent symbols, lots, entry, risk, and trigger settings. No broker connection or Dhan order endpoint is used.",
