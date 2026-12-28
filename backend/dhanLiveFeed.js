@@ -168,6 +168,7 @@ export class DhanLiveFeed {
       .map((instrument) => [instrumentKey(instrument), instrument]));
     if (this.socket?.readyState === WebSocket.OPEN) this.syncSubscriptions();
     else if (!this.desired.size && !this.stopped) this.status('waiting');
+    else if (this.desired.size && !this.stopped) void this.connect();
   }
 
   start() {
