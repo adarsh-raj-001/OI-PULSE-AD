@@ -252,6 +252,9 @@ function refreshLiveSubscriptions() {
     }
   }
   liveFeed.setSubscriptions(subscriptions);
+  if (!subscriptions.length) {
+    console.warn('[dhan-live-feed] no valid subscriptions derived from the latest option-chain snapshot');
+  }
   liveFeed.start();
 }
 

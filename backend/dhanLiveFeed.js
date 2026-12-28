@@ -153,7 +153,13 @@ export class DhanLiveFeed {
   }
 
   status(state, extra = {}) {
-    this.onStatus({ state, lastEventAt: this.lastEventAt, ...extra });
+    this.onStatus({
+      state,
+      lastEventAt: this.lastEventAt,
+      desiredCount: this.desired.size,
+      activeCount: this.active.size,
+      ...extra,
+    });
   }
 
   setSubscriptions(instruments) {
@@ -161,6 +167,7 @@ export class DhanLiveFeed {
       .filter((instrument) => instrument?.exchangeSegment && finite(instrument?.securityId) !== null)
       .map((instrument) => [instrumentKey(instrument), instrument]));
     if (this.socket?.readyState === WebSocket.OPEN) this.syncSubscriptions();
+    else if (!this.desired.size && !this.stopped) this.status('waiting');
   }
 
   start() {
