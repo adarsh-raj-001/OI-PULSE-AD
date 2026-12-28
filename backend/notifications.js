@@ -81,29 +81,43 @@ async function sendTelegramMessage(text) {
 
 const WINDOW_LABEL = { m5: '5 min', m30: '30 min', h3: '3 hour' };
 
-// Checks a symbol's freshly computed window deltas against configured
-// thresholds and fires a (cooldown-limited) push notification per crossing.
+// Returns the independent direction for one Call or Put far-strike percentage.
+// The combined Call+Put percentage is intentionally not used here.
+export function farOiAlertDirection(percentage, threshold) {
+  const pct = Number(percentage);
+  const limit = Math.abs(Number(threshold));
+  if (!Number.isFinite(pct) || !Number.isFinite(limit) || limit <= 0) return null;
+  if (pct >= limit) return 'increase';
+  if (pct <= -limit) return 'decrease';
+  return null;
+}
+
+// Checks one side's freshly computed 5-minute far-strike delta and fires a
+// cooldown-limited notification for either an increase or a decrease.
 function notifyFarOiSide(symbol, side, percentage, threshold, farWindow) {
-  if (!(percentage > threshold)) return;
-  const cooldownKey = `far:${symbol}:m5:${side}`;
+  const direction = farOiAlertDirection(percentage, threshold);
+  if (!direction) return;
+  const cooldownKey = `far:${symbol}:m5:${side}:${direction}`;
   const now = Date.now();
   if (lastNotified[cooldownKey] && now - lastNotified[cooldownKey] < config.notifyCooldownMs) return;
   lastNotified[cooldownKey] = now;
   const label = side === 'call' ? 'Call' : 'Put';
+  const verb = direction === 'increase' ? 'increased' : 'decreased';
+  const signedPercentage = `${percentage >= 0 ? '+' : ''}${percentage.toFixed(2)}%`;
   const selectedStrikes = side === 'call' ? farWindow.callItmStrikes : farWindow.putItmStrikes;
   const legs = (farWindow.band || []).filter((item) => item.optionSide === (side === 'call' ? 'ce' : 'pe'));
   const detail = [
     `OI Pulse · ${symbol}`,
-    `Far-strike ${label} OI crossed +${threshold.toFixed(2)}%`,
-    `5-minute change: +${percentage.toFixed(2)}%`,
+    `Far-strike ${label} OI ${verb} past ${threshold.toFixed(2)}%`,
+    `5-minute change: ${signedPercentage}`,
     `Strikes: ${(selectedStrikes || []).join(', ') || '—'}`,
     `OI: ${formatNumber(legs.reduce((sum, item) => sum + Number(item.currentOi || 0), 0))} current vs ${formatNumber(legs.reduce((sum, item) => sum + Number(item.referenceOi || 0), 0))} baseline`,
-    `Contracts change: +${formatNumber(legs.reduce((sum, item) => sum + Number(item.dTotal || 0), 0))}`,
+    `Contracts change: ${legs.reduce((sum, item) => sum + Number(item.dTotal || 0), 0) >= 0 ? '+' : ''}${formatNumber(legs.reduce((sum, item) => sum + Number(item.dTotal || 0), 0))}`,
   ].join('\n');
   void Promise.all([
     sendToAll(
-      `${symbol} · Far OI ${label} above ${threshold}%`,
-      `5 min: far-strike ${label} OI increased +${percentage.toFixed(2)}% across the selected farther band.`,
+      `${symbol} · Far OI ${label} ${verb}`,
+      `5 min: far-strike ${label} OI ${verb} ${signedPercentage} across the selected farther band.`,
       cooldownKey
     ),
     sendTelegramMessage(detail),
@@ -137,7 +151,8 @@ export function checkThresholds(symbol, windows, farOiWindows = null) {
     }
   }
 
-  // Positive 5-minute far-strike growth qualifies; Call and Put are independent alerts.
+  // Call and Put are independent, and both positive and negative 5-minute
+  // far-strike changes qualify. The combined overall change is not considered.
   const farM5 = farOiWindows?.m5;
   if (farM5) {
     const threshold = Number(config.farOiNotificationPct) || 1;

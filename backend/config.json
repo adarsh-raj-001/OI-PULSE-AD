@@ -44,7 +44,7 @@
     "h3": 500000
   },
 
-  "_farOiNotificationPct_comment": "Push a separate alert when the 5-minute far-strike Call or Put OI percentage is greater than this positive threshold.",
+  "_farOiNotificationPct_comment": "Push a separate alert when the absolute 5-minute far-strike Call or Put OI percentage reaches this threshold; Call and Put are evaluated independently.",
   "farOiNotificationPct": 1,
 
   "_notifyCooldownMs_comment": "Minimum gap between two notifications for the same symbol+window, so a sustained move above threshold doesn't spam you every poll cycle.",
