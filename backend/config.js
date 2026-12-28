@@ -43,6 +43,8 @@ export const secrets = {
   vapidPublicKey: process.env.VAPID_PUBLIC_KEY || null,
   vapidPrivateKey: process.env.VAPID_PRIVATE_KEY || null,
   vapidSubject: process.env.VAPID_SUBJECT || 'mailto:admin@example.com',
+  telegramBotToken: process.env.TELEGRAM_BOT_TOKEN || null,
+  telegramChatId: process.env.TELEGRAM_CHAT_ID || null,
 };
 
 if (dataSource === 'dhan' && !secrets.dhanAccessToken && !(secrets.dhanPin && secrets.dhanTotpSecret)) {
@@ -96,3 +98,5 @@ export const config = {
 };
 
 export const notificationsEnabled = !!(secrets.vapidPublicKey && secrets.vapidPrivateKey);
+export const telegramNotificationsEnabled = !!(secrets.telegramBotToken && secrets.telegramChatId);
+export const anyNotificationsEnabled = notificationsEnabled || telegramNotificationsEnabled;

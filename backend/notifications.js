@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import webpush from 'web-push';
-import { secrets, config, notificationsEnabled } from './config.js';
+import { secrets, config, notificationsEnabled, telegramNotificationsEnabled, anyNotificationsEnabled } from './config.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SUBS_FILE = path.join(__dirname, 'data', 'subscriptions.json');
@@ -41,6 +41,7 @@ export function removeSubscription(endpoint) {
 const lastNotified = {};
 
 async function sendToAll(title, body, tag) {
+  if (!notificationsEnabled || !subscriptions.length) return;
   const payload = JSON.stringify({ title, body, tag });
   const dead = [];
   await Promise.all(
@@ -59,47 +60,81 @@ async function sendToAll(title, body, tag) {
   }
 }
 
+function formatNumber(value) {
+  return Number.isFinite(Number(value)) ? Number(value).toLocaleString('en-IN') : '—';
+}
+
+async function sendTelegramMessage(text) {
+  if (!telegramNotificationsEnabled) return;
+  try {
+    const response = await fetch(`https://api.telegram.org/bot${secrets.telegramBotToken}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: secrets.telegramChatId, text, disable_web_page_preview: true }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) console.error('Telegram alert failed:', response.status, await response.text());
+  } catch (error) {
+    console.error('Telegram alert failed:', error.message);
+  }
+}
+
 const WINDOW_LABEL = { m5: '5 min', m30: '30 min', h3: '3 hour' };
 
 // Checks a symbol's freshly computed window deltas against configured
 // thresholds and fires a (cooldown-limited) push notification per crossing.
-function notifyFarOiSide(symbol, side, percentage, threshold) {
+function notifyFarOiSide(symbol, side, percentage, threshold, farWindow) {
   if (!(percentage > threshold)) return;
   const cooldownKey = `far:${symbol}:m5:${side}`;
   const now = Date.now();
   if (lastNotified[cooldownKey] && now - lastNotified[cooldownKey] < config.notifyCooldownMs) return;
   lastNotified[cooldownKey] = now;
   const label = side === 'call' ? 'Call' : 'Put';
-  void sendToAll(
-    `${symbol} · Far OI ${label} above ${threshold}%`,
-    `5 min: far-strike ${label} OI increased +${percentage.toFixed(2)}% across the selected farther band.`,
-    cooldownKey
-  );
+  const selectedStrikes = side === 'call' ? farWindow.callItmStrikes : farWindow.putItmStrikes;
+  const legs = (farWindow.band || []).filter((item) => item.optionSide === (side === 'call' ? 'ce' : 'pe'));
+  const detail = [
+    `OI Pulse · ${symbol}`,
+    `Far-strike ${label} OI crossed +${threshold.toFixed(2)}%`,
+    `5-minute change: +${percentage.toFixed(2)}%`,
+    `Strikes: ${(selectedStrikes || []).join(', ') || '—'}`,
+    `OI: ${formatNumber(legs.reduce((sum, item) => sum + Number(item.currentOi || 0), 0))} current vs ${formatNumber(legs.reduce((sum, item) => sum + Number(item.referenceOi || 0), 0))} baseline`,
+    `Contracts change: +${formatNumber(legs.reduce((sum, item) => sum + Number(item.dTotal || 0), 0))}`,
+  ].join('\n');
+  void Promise.all([
+    sendToAll(
+      `${symbol} · Far OI ${label} above ${threshold}%`,
+      `5 min: far-strike ${label} OI increased +${percentage.toFixed(2)}% across the selected farther band.`,
+      cooldownKey
+    ),
+    sendTelegramMessage(detail),
+  ]);
 }
 
 export function checkThresholds(symbol, windows, farOiWindows = null) {
-  if (!notificationsEnabled || !subscriptions.length) return;
+  if (!anyNotificationsEnabled) return;
 
-  for (const [key, win] of Object.entries(windows)) {
-    if (!win) continue;
-    const threshold = config.thresholds[key];
-    if (!threshold) continue;
+  if (notificationsEnabled && subscriptions.length) {
+    for (const [key, win] of Object.entries(windows)) {
+      if (!win) continue;
+      const threshold = config.thresholds[key];
+      if (!threshold) continue;
 
-    const bandTotal = win.bandDeltaTotal; // combined OI change across the tracked 7-strike band
-    if (Math.abs(bandTotal) < threshold) continue;
+      const bandTotal = win.bandDeltaTotal; // combined OI change across the tracked 7-strike band
+      if (Math.abs(bandTotal) < threshold) continue;
 
-    const cooldownKey = `${symbol}:${key}`;
-    const now = Date.now();
-    if (lastNotified[cooldownKey] && now - lastNotified[cooldownKey] < config.notifyCooldownMs) continue;
-    lastNotified[cooldownKey] = now;
+      const cooldownKey = `${symbol}:${key}`;
+      const now = Date.now();
+      if (lastNotified[cooldownKey] && now - lastNotified[cooldownKey] < config.notifyCooldownMs) continue;
+      lastNotified[cooldownKey] = now;
 
-    const direction = bandTotal > 0 ? 'built up' : 'unwound';
-    const label = WINDOW_LABEL[key] || key;
-    sendToAll(
-      `${symbol} · OI ${direction} near ATM`,
-      `${label}: ${bandTotal > 0 ? '+' : ''}${Math.round(bandTotal).toLocaleString('en-IN')} contracts around the market strike.`,
-      cooldownKey
-    );
+      const direction = bandTotal > 0 ? 'built up' : 'unwound';
+      const label = WINDOW_LABEL[key] || key;
+      sendToAll(
+        `${symbol} · OI ${direction} near ATM`,
+        `${label}: ${bandTotal > 0 ? '+' : ''}${Math.round(bandTotal).toLocaleString('en-IN')} contracts around the market strike.`,
+        cooldownKey
+      );
+    }
   }
 
   // Positive 5-minute far-strike growth qualifies; Call and Put are independent alerts.
@@ -108,7 +143,7 @@ export function checkThresholds(symbol, windows, farOiWindows = null) {
     const threshold = Number(config.farOiNotificationPct) || 1;
     const callPct = Number(farM5.callItmOiChangePct);
     const putPct = Number(farM5.putItmOiChangePct);
-    if (Number.isFinite(callPct)) notifyFarOiSide(symbol, 'call', callPct, threshold);
-    if (Number.isFinite(putPct)) notifyFarOiSide(symbol, 'put', putPct, threshold);
+    if (Number.isFinite(callPct)) notifyFarOiSide(symbol, 'call', callPct, threshold, farM5);
+    if (Number.isFinite(putPct)) notifyFarOiSide(symbol, 'put', putPct, threshold, farM5);
   }
 }

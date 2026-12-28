@@ -6,7 +6,7 @@
 
 import express from 'express';
 import cors from 'cors';
-import { secrets, config, notificationsEnabled } from './config.js';
+import { secrets, config, notificationsEnabled, telegramNotificationsEnabled } from './config.js';
 import { addSubscription, removeSubscription, checkThresholds } from './notifications.js';
 import * as dhanSource from './dataSources/dhan.js';
 import * as nseFreeSource from './dataSources/nseFree.js';
@@ -505,6 +505,7 @@ app.get('/api/config', (_req, res) => {
     liveFeed: { enabled: config.liveFeedEnabled, ...liveFeedStatus },
     thresholds: config.thresholds,
     notificationsEnabled,
+    telegramAlertsEnabled: telegramNotificationsEnabled,
   });
 });
 
@@ -678,6 +679,7 @@ async function start() {
     console.log(`Data source: ${source.label}`);
     console.log(`Symbols: ${config.symbols.map((s) => s.name).join(', ')}`);
     console.log(`Push notifications: ${notificationsEnabled ? 'enabled' : 'disabled (set VAPID keys in .env)'}`);
+    console.log(`Telegram far-strike alerts: ${telegramNotificationsEnabled ? 'enabled' : 'disabled (set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in .env)'}`);
     console.log(`Dhan live feed: ${config.liveFeedEnabled ? 'enabled (active ATM-band Full Packet stream)' : 'disabled (REST Option Chain only)'}`);
     console.log(`Durable OI history: ${config.historyDatabaseUrl ? 'Postgres configured' : 'memory only (set OI_HISTORY_DATABASE_URL)'}`);
     console.log(`Paper simulator: ${config.paperTrading.enabled ? 'paper-only; no broker/order integration' : 'disabled in config'}`);
